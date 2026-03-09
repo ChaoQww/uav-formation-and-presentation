@@ -1,0 +1,968 @@
+	<!DOCTYPE html>
+	<html lang="zh-CN">
+	<head>
+	    <meta charset="UTF-8">
+	    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+	    <title>无人机编队组网演示系统</title>
+	    <link rel="stylesheet" href="https://unpkg.com/element-ui/lib/theme-chalk/index.css">
+	    <link href="https://cesium.com/downloads/cesiumjs/releases/1.95/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+	    <style>
+	        :root {
+	            --primary: #00f2ff;
+	            --accent: #ff4d4d;
+	            --bg-dark: #0d1b2a;
+	            --panel-bg: rgba(13, 27, 42, 0.9);
+	        }
+	        * { box-sizing: border-box; margin: 0; padding: 0; }
+	        body, html { height: 100%; font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif; overflow: hidden; background: var(--bg-dark); color: #e0e0e0; }
+	        #app { height: 100%; display: flex; flex-direction: column; }
+	        /* --- 顶部 --- */
+	        .header {
+	            height: 50px; background: linear-gradient(90deg, #0d1b2a 0%, #1b3a5a 100%);
+	            border-bottom: 1px solid var(--primary);
+	            display: flex; align-items: center; justify-content: space-between;
+	            padding: 0 20px; z-index: 999;
+	        }
+	        .header .title { font-size: 18px; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 10px; }
+	        /* --- 地图 --- */
+	        .main-wrapper { flex: 1; position: relative; }
+	        .map-box { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+	        #map2d, #map3d { width: 100%; height: 100%; position: absolute; top:0; left:0; transition: opacity 0.3s; }
+	        .hidden { opacity: 0; pointer-events: none; position: absolute; }
+	        /* --- Cesium UI适配 --- */
+	        .cesium-viewer-bottom { z-index: 10; }
+	        /* --- 面板 --- */
+        .panel {
+            position: absolute; background: var(--panel-bg);
+            border: 1px solid rgba(0, 242, 255, 0.3);
+            border-radius: 10px; padding: 15px;
+            box-shadow: 0 8px 32px rgba(0, 242, 255, 0.15), 0 4px 16px rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(16px); z-index: 100;
+            transition: transform 0.3s ease;
+            max-height: calc(100vh - 100px);
+            overflow-y: auto;
+        }
+        .control-panel { top: 20px; left: 20px; width: 320px; }
+        .data-panel { top: 20px; right: 20px; width: 300px; }
+        /* 滚动条美化 */
+        .panel::-webkit-scrollbar { width: 6px; }
+        .panel::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); border-radius: 3px; }
+        .panel::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 3px; }
+	        .panel.collapsed { transform: translateX(-120%); }
+	        .data-panel.collapsed { transform: translateX(120%); }
+	        .toggle-btn {
+	            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+	            z-index: 101; background: rgba(0, 0, 0, 0.6); border: 1px solid var(--primary);
+	            color: #fff; padding: 5px 15px; border-radius: 20px; cursor: pointer; font-size: 12px;
+	        }
+	        .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid rgba(0, 242, 255, 0.2); padding-bottom: 10px; }
+        .panel-title { font-size: 15px; color: var(--primary); font-weight: 600; letter-spacing: 1px; }
+	        .ctrl-group { margin-bottom: 12px; }
+	        .ctrl-label { font-size: 12px; color: #aaa; margin-bottom: 6px; display: block; }
+	        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+	        .stat-card { background: rgba(0, 242, 255, 0.05); padding: 10px; border-radius: 6px; text-align: center; border: 1px solid rgba(0, 242, 255, 0.1); transition: all 0.2s; }
+        .stat-card:hover { background: rgba(0, 242, 255, 0.1); border-color: rgba(0, 242, 255, 0.3); }
+	        .stat-value { font-size: 18px; font-weight: bold; color: #fff; }
+	        .stat-name { font-size: 10px; color: #8faabe; }
+	        /* 底部日志 */
+	        .bottom-log {
+	            position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%);
+	            width: 500px; height: 100px; background: rgba(0,0,0,0.5); border-radius: 8px;
+	            padding: 8px; z-index: 100; border: 1px solid #333;
+	        }
+	        .log-box { height: 100%; overflow-y: auto; font-family: 'Consolas', monospace; font-size: 11px; color: #ccc; }
+	        /* Element UI 覆盖 */
+        .el-button--primary { background: rgba(0, 242, 255, 0.15); border-color: var(--primary); color: var(--primary); }
+        .el-button--primary:hover { background: rgba(0, 242, 255, 0.25); }
+        .el-slider__runway { background-color: rgba(255,255,255,0.1); }
+        .el-divider--horizontal { border-top-color: rgba(0, 242, 255, 0.15); }
+        .el-divider__text { color: #8faabe; background-color: transparent; padding: 0 10px; }
+        .el-select .el-input__inner { background-color: rgba(255,255,255,0.05); border-color: rgba(0, 242, 255, 0.2); color: #e0e0e0; }
+        .el-select .el-input__inner:hover { border-color: var(--primary); }
+        .el-radio-button__inner { background-color: rgba(255,255,255,0.05); border-color: rgba(0, 242, 255, 0.2); color: #e0e0e0; }
+        .el-radio-button__orig-radio:checked+.el-radio-button__inner { background-color: rgba(0, 242, 255, 0.2); border-color: var(--primary); color: var(--primary); }
+	    </style>
+	</head>
+	<body>
+	    <div id="app">
+	        <div class="header">
+            <div class="title"><i class="el-icon-s-platform"></i> 无人机编队组网演示系统</div>
+	            <div style="font-size: 12px; color: #8faabe;">
+	                <span>模式: <b>{{ viewType.toUpperCase() }}</b></span>
+	                <span style="margin-left:10px">速度: <b>{{ simSpeed }}x</b></span>
+	            </div>
+	        </div>
+	        <div class="main-wrapper">
+	            <div class="toggle-btn" @click="panelsVisible = !panelsVisible">
+	                <i :class="panelsVisible ? 'el-icon-s-fold' : 'el-icon-s-unfold'"></i> 
+	                {{ panelsVisible ? '隐藏面板' : '显示面板' }}
+	            </div>
+	            <div class="map-box">
+	                <div id="map2d" :class="viewType === '3d' ? 'hidden' : ''"></div>
+	                <div id="map3d" :class="viewType === '2d' ? 'hidden' : ''"></div>
+	            </div>
+	            <!-- 左侧控制 -->
+	            <div class="panel control-panel" :class="{'collapsed': !panelsVisible}">
+	                <div class="panel-header"><span class="panel-title">任务控制</span></div>
+	                <div class="ctrl-group">
+	                    <el-radio-group v-model="viewType" size="mini" @change="switchView">
+	                        <el-radio-button label="2d">2D 高德</el-radio-button>
+	                        <el-radio-button label="3d">3D Cesium</el-radio-button>
+	                    </el-radio-group>
+	                </div>
+	                <div class="ctrl-group">
+	                    <el-button type="primary" size="mini" @click="startSim" :disabled="isRunning"><i class="el-icon-video-play"></i> 启动</el-button>
+	                    <el-button type="danger" size="mini" @click="stopSim" :disabled="!isRunning"><i class="el-icon-video-pause"></i> 暂停</el-button>
+	                    <el-button type="warning" size="mini" plain @click="resetSim"><i class="el-icon-refresh-left"></i> 重置</el-button>
+	                </div>
+	                <div class="ctrl-group">
+                    <el-button size="mini" type="success" plain @click="returnToBase" :disabled="!isRunning"><i class="el-icon-position"></i> 返航</el-button>
+                    <el-button size="mini" type="info" plain @click="clearPath"><i class="el-icon-delete"></i> 清除航点</el-button>
+                </div>
+                <div class="ctrl-group">
+                    <el-button size="mini" type="primary" plain @click="saveMission"><i class="el-icon-download"></i> 保存任务</el-button>
+                    <el-button size="mini" type="warning" plain @click="loadMission"><i class="el-icon-upload2"></i> 加载任务</el-button>
+                    <input type="file" ref="missionFile" style="display:none" @change="handleMissionFile" accept=".json">
+                </div>
+	                <el-divider content-position="left">参数设置</el-divider>
+	                <div class="ctrl-group">
+	                    <el-select v-model="formationType" size="mini" style="width:100%" @change="updateFormationCoords">
+	                        <el-option label="三角攻击编队" value="triangle"></el-option>
+	                        <el-option label="一字长蛇编队" value="line"></el-option>
+	                        <el-option label="环形防御编队" value="ring"></el-option>
+	                    </el-select>
+	                </div>
+	                <div class="ctrl-group">
+	                    <div class="ctrl-label">仿真速度: {{ simSpeed }} 倍</div>
+	                    <el-slider v-model="simSpeed" :min="1" :max="10" :step="1"></el-slider>
+	                </div>
+	                <div class="ctrl-group">
+                    <div class="ctrl-label">通信半径: {{ commRadius }} 米</div>
+                    <el-slider v-model="commRadius" :min="100" :max="2000"></el-slider>
+                </div>
+                <el-divider content-position="left">网络协议仿真</el-divider>
+                <div class="ctrl-group">
+                    <div class="ctrl-label">MAC协议: {{ macProtocol }}</div>
+                    <el-select v-model="macProtocol" size="mini" style="width:100%">
+                        <el-option label="CSMA/CA (默认)" value="csma_ca"></el-option>
+                        <el-option label="TDMA" value="tdma"></el-option>
+                        <el-option label="理想通信 (无冲突)" value="ideal"></el-option>
+                    </el-select>
+                </div>
+                <div class="ctrl-group">
+                    <div class="ctrl-label">丢包率: {{ (packetLossRate * 100).toFixed(1) }}%</div>
+                    <el-slider v-model="packetLossRate" :min="0" :max="0.5" :step="0.01"></el-slider>
+                </div>
+                <div class="ctrl-group">
+                    <div class="ctrl-label">传输延迟: {{ avgDelay }}ms</div>
+                    <el-slider v-model="avgDelay" :min="0" :max="500"></el-slider>
+                </div>
+                <div class="ctrl-group">
+                    <div class="ctrl-label">数据传输速率: {{ dataRate }} Mbps</div>
+                    <el-slider v-model="dataRate" :min="1" :max="54"></el-slider>
+                </div>
+                <div class="ctrl-group">
+                    <el-button size="mini" type="primary" plain @click="sendTestPacket"><i class="el-icon-message"></i> 发送测试包</el-button>
+                    <el-button size="mini" type="info" plain @click="resetNetworkStats"><i class="el-icon-refresh"></i> 重置统计</el-button>
+                </div>
+                <el-divider content-position="left">功能拓展</el-divider>
+	                <div class="ctrl-group">
+	                    <div style="display:flex; justify-content:space-between; align-items:center;">
+	                        <span style="font-size:12px;">巡逻模式 (循环)</span>
+	                        <el-switch v-model="patrolMode" active-color="#13ce66"></el-switch>
+	                    </div>
+	                </div>
+	                <div class="ctrl-group">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:12px;">地图跟随 (2D)</span>
+                        <el-switch v-model="followLeader" active-color="#13ce66"></el-switch>
+                    </div>
+                </div>
+                <div class="ctrl-group" v-if="viewType === '3d'">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:12px;">相机跟随 (3D)</span>
+                        <el-switch v-model="followCamera3D" active-color="#13ce66"></el-switch>
+                    </div>
+                </div>
+	            </div>
+	            <!-- 右侧状态 -->
+            <div class="panel data-panel" :class="{'collapsed': !panelsVisible}">
+                <div class="panel-header"><span class="panel-title">网络监控</span></div>
+                <div class="stat-grid">
+                    <div class="stat-card">
+                        <div class="stat-value" style="color:#67c23a">{{ onlineCount }}/{{ uavs.length }}</div>
+                        <div class="stat-name">节点状态</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" style="color:#409eff">{{ linkCount }}</div>
+                        <div class="stat-name">链路数量</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{{ avgBattery.toFixed(0) }}%</div>
+                        <div class="stat-name">平均电量</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{{ topologyType }}</div>
+                        <div class="stat-name">拓扑结构</div>
+                    </div>
+                </div>
+                <el-divider content-position="left" style="margin:10px 0;">网络统计</el-divider>
+                <div class="stat-grid">
+                    <div class="stat-card">
+                        <div class="stat-value" style="color:#e6a23c">{{ totalPacketsSent }}</div>
+                        <div class="stat-name">发送包数</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" style="color:#67c23a">{{ totalPacketsReceived }}</div>
+                        <div class="stat-name">接收包数</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" style="color:#f56c6c">{{ packetLossDisplay }}%</div>
+                        <div class="stat-name">实际丢包</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" style="color:#409eff">{{ avgLatency.toFixed(0) }}ms</div>
+                        <div class="stat-name">平均延迟</div>
+                    </div>
+                </div>
+                <div class="stat-grid" style="margin-top:8px;">
+                    <div class="stat-card" style="grid-column: span 2;">
+                        <div class="stat-value" style="color:#909399; font-size:14px;">{{ throughput.toFixed(2) }} Mbps</div>
+                        <div class="stat-name">网络吞吐量</div>
+                    </div>
+                    <div class="stat-card" style="grid-column: span 2;">
+                        <div class="stat-value" style="color:#909399; font-size:14px;">{{ channelUtilization.toFixed(1) }}%</div>
+                        <div class="stat-name">信道利用率</div>
+                    </div>
+                </div>
+	                <div style="margin-top:10px; border-top:1px dashed #444; padding-top:10px;">
+	                    <div class="ctrl-label">选中: <b>{{ selectedUav ? selectedUav.id : '无 (点击节点选择)' }}</b></div>
+	                    <div v-if="selectedUav" style="font-size:11px; color:#aaa; line-height:1.6;">
+	                        <div>经纬: {{ selectedUav.lng.toFixed(5) }}, {{ selectedUav.lat.toFixed(5) }}</div>
+	                        <div>航向: {{ selectedUav.heading.toFixed(0) }}° | 高度: {{ selectedUav.alt.toFixed(0) }}m</div>
+	                    </div>
+	                </div>
+	            </div>
+	            <!-- 底部日志 -->
+	            <div class="bottom-log" v-show="panelsVisible">
+	                 <div style="font-size:12px; color:#8faabe; margin-bottom:3px;">运行日志</div>
+	                 <div class="log-box">
+	                    <div v-for="(log, i) in logs" :key="i" class="log-item" :class="'log-'+log.type">
+	                        [{{ log.time }}] {{ log.msg }}
+	                    </div>
+	                </div>
+	            </div>
+	        </div>
+	    </div>
+	    <script src="https://unpkg.com/vue@2/dist/vue.js"></script>
+	    <script src="https://unpkg.com/element-ui/lib/index.js"></script>
+	    <script src="https://webapi.amap.com/maps?v=2.0&key=a986723a76c6f887564d0e7c7485e007"></script>
+	    <script src="https://cesium.com/downloads/cesiumjs/releases/1.95/Build/Cesium/Cesium.js"></script>
+	    <script>
+	        Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJmODg5ZTU1Mi1iNDllLTQ3MWYtOGVhNC00MDNkMTI0YjQxYjEiLCJpZCI6Mzk2MTc5LCJpYXQiOjE3NzIzNzE5NjB9.iC69kq_qsN8yolk1A6JuAo2KK2maV0iDH67LqkEi23E';
+	        new Vue({
+	            el: '#app',
+	            data() {
+                    return {
+                        viewType: '2d',
+                        isRunning: false,
+                        panelsVisible: true,
+                        formationType: 'triangle',
+                        commRadius: 800,
+                        simSpeed: 1,
+                        patrolMode: false,
+                        followLeader: true,
+                        followCamera3D: true,
+                        // 网络协议仿真参数
+                        macProtocol: 'csma_ca',
+                        packetLossRate: 0.02, // 默认2%丢包率
+                        avgDelay: 50, // 平均延迟50ms
+                        dataRate: 11, // 数据速率11Mbps
+                        // 网络统计
+                        totalPacketsSent: 0,
+                        totalPacketsReceived: 0,
+                        totalPacketsLost: 0,
+                        totalBytesTransferred: 0,
+                        latencySum: 0,
+                        channelBusyTime: 0,
+                        simulationTime: 0,
+                        // 数据包队列
+                        packetQueue: [],
+                        // 信道状态 (CSMA/CA)
+                        channelBusy: false,
+                        backoffTimers: {},
+                        uavs: [],
+                        logs: [],
+                        map2D: null,
+                        map3DViewer: null,
+                        handler3D: null,
+                        timer: null,
+                        selectedUav: null,
+                        waypoints: [],
+                        tempWpMarkers: [],
+                        wpEntities3D: [],
+                        center: [116.397428, 39.90923],
+                        markers2DMap: {},
+                        lines2DPool: [], 
+                        routeLine2D: null,
+                        linkEntities3D: [],
+                    }
+                },
+	            computed: {
+	                onlineCount() { return this.uavs.filter(u => u.active).length; },
+	                linkCount() { return this.computeLinks().length; },
+	                avgBattery() {
+	                    const active = this.uavs.filter(u => u.active);
+	                    return active.length ? active.reduce((s, u) => s + u.battery, 0) / active.length : 0;
+	                },
+	                topologyType() {
+                    if(this.linkCount === 0) return "断连";
+                    if(this.linkCount >= this.uavs.length) return "网状";
+                    return "链式";
+                },
+                packetLossDisplay() {
+                    if(this.totalPacketsSent === 0) return 0;
+                    return ((this.totalPacketsLost / this.totalPacketsSent) * 100).toFixed(1);
+                },
+                avgLatency() {
+                    if(this.totalPacketsReceived === 0) return 0;
+                    return this.latencySum / this.totalPacketsReceived;
+                },
+                throughput() {
+                    if(this.simulationTime === 0) return 0;
+                    return (this.totalBytesTransferred * 8) / (this.simulationTime * 1000);
+                },
+                channelUtilization() {
+                    if(this.simulationTime === 0) return 0;
+                    return (this.channelBusyTime / this.simulationTime) * 100;
+                }
+	            },
+	            mounted() { this.initSystem(); },
+	            methods: {
+	                initSystem() {
+	                    this.initUAVs();
+	                    this.initAMap();
+	                    this.initCesium();
+	                },
+	                initUAVs() {
+                    this.uavs = [];
+                    for(let i=0; i<6; i++) {
+                        this.uavs.push({
+                            id: `UAV-${i+1}`,
+                            role: i === 0 ? 'Leader' : 'Follower',
+                            lng: this.center[0], lat: this.center[1], alt: 100,
+                            targetLng: this.center[0], targetLat: this.center[1],
+                            speed: 0, maxSpeed: 18,
+                            heading: 90, targetHeading: 90,
+                            angularVelocity: 0,
+                            battery: 100, active: true,
+                            // 网络相关
+                            txQueue: [],
+                            rxBuffer: [],
+                            isTransmitting: false
+                        });
+                    }
+                },
+	                initAMap() {
+	                    this.map2D = new AMap.Map('map2d', { 
+	                        zoom: 15, center: this.center, mapStyle: 'amap://styles/dark', viewMode: '2D' 
+	                    });
+	                    // 创建航线预览线
+	                    this.routeLine2D = new AMap.Polyline({
+	                        strokeColor: '#409eff', strokeOpacity: 0.6, strokeWeight: 2, strokeStyle: 'dashed'
+	                    });
+	                    this.map2D.add(this.routeLine2D);
+	                    // 初始化无人机标记
+	                    this.uavs.forEach(u => {
+	                        const color = u.role === 'Leader' ? '#00ff00' : '#409eff';
+	                        const marker = new AMap.Marker({
+	                            position: [u.lng, u.lat],
+	                            content: `<div style="width:14px; height:14px; background:${color}; border-radius:50%; box-shadow:0 0 8px ${color}; border:1px solid #fff;"></div>`,
+	                            offset: new AMap.Pixel(-7, -7),
+	                            zIndex: 110
+	                        });
+	                        // 点击节点选中
+	                        marker.on('click', (e) => {
+	                            this.selectedUav = u;
+	                            e.stopPropagation(); // 防止触发地图点击
+	                        });
+	                        this.map2D.add(marker);
+	                        this.markers2DMap[u.id] = marker;
+	                    });
+	                    // 地图点击添加航点
+	                    this.map2D.on('click', (e) => {
+	                        this.addWaypoint(e.lnglat.lng, e.lnglat.lat);
+	                    });
+	                },
+	                initCesium() {
+                    try {
+                        this.map3DViewer = new Cesium.Viewer('map3d', {
+                            terrainProvider: Cesium.createWorldTerrain(),
+                            infoBox: false, selectionIndicator: false,
+                            animation: true, timeline: true, baseLayerPicker: true
+                        });
+                        this.handler3D = new Cesium.ScreenSpaceEventHandler(this.map3DViewer.scene.canvas);
+                        this.handler3D.setInputAction((movement) => {
+                            const cartesian = this.map3DViewer.camera.pickEllipsoid(movement.position, this.map3DViewer.scene.globe.ellipsoid);
+                            if (cartesian) {
+                                const c = Cesium.Cartographic.fromCartesian(cartesian);
+                                this.addWaypoint(Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude));
+                            }
+                        }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+                    } catch(e) { console.error(e); }
+                },
+	                switchView() {
+	                    if(this.viewType === '3d') {
+	                         this.$nextTick(() => {
+	                            const l = this.uavs[0];
+	                            this.map3DViewer.camera.flyTo({
+	                                destination: Cesium.Cartesian3.fromDegrees(l.lng, l.lat - 0.005, 800),
+	                                orientation: { heading: 0, pitch: -45 }
+	                            });
+	                        });
+	                    }
+	                },
+	                // --- 航点管理 ---
+	                addWaypoint(lon, lat) {
+                    this.waypoints.push([lon, lat]);
+                    // 2D航点标记
+                    const m = new AMap.Marker({
+                        position: [lon, lat],
+                        content: '<div style="background:#ff4d4d; width:8px; height:8px; border-radius:50%; border:2px solid #fff;"></div>',
+                        offset: new AMap.Pixel(-6, -6)
+                    });
+                    this.map2D.add(m);
+                    this.tempWpMarkers.push(m);
+                    // 3D航点标记
+                    if(this.map3DViewer) {
+                        const wpEntity = this.map3DViewer.entities.add({
+                            position: Cesium.Cartesian3.fromDegrees(lon, lat, 50),
+                            point: { pixelSize: 10, color: Cesium.Color.RED, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
+                            label: { text: `WP${this.waypoints.length}`, font: '12pt sans-serif', pixelOffset: new Cesium.Cartesian2(0, -20) }
+                        });
+                        this.wpEntities3D.push(wpEntity);
+                    }
+                    this.updateRouteLine();
+                    this.log(`新增航点 (${lon.toFixed(3)}, ${lat.toFixed(3)})`, "info");
+                },
+	                updateRouteLine() {
+	                    if(this.waypoints.length > 0) {
+	                        const path = [ [this.uavs[0].lng, this.uavs[0].lat], ...this.waypoints ];
+	                        this.routeLine2D.setPath(path);
+	                    } else {
+	                        this.routeLine2D.setPath([]);
+	                    }
+	                },
+	                clearPath() {
+                    this.waypoints = [];
+                    // 清除2D航点
+                    if(this.tempWpMarkers) {
+                        this.tempWpMarkers.forEach(m => this.map2D.remove(m));
+                        this.tempWpMarkers = [];
+                    }
+                    // 清除3D航点
+                    if(this.wpEntities3D && this.map3DViewer) {
+                        this.wpEntities3D.forEach(e => this.map3DViewer.entities.remove(e));
+                        this.wpEntities3D = [];
+                    }
+                    this.updateRouteLine();
+                    this.log("航点已清除", "warn");
+                },
+	                // --- 任务控制 ---
+	                startSim() {
+	                    if(this.isRunning) return;
+	                    this.isRunning = true;
+	                    this.log("仿真启动", "success");
+	                    this.timer = setInterval(this.simLoop, 50);
+	                },
+	                stopSim() {
+	                    clearInterval(this.timer);
+	                    this.isRunning = false;
+	                    this.log("仿真暂停", "warn");
+	                },
+	                resetSim() {
+	                    this.stopSim();
+	                    this.initUAVs();
+	                    this.clearPath();
+	                    this.update2DPositions(); // 立即刷新位置
+	                    this.log("系统重置", "info");
+	                },
+	                returnToBase() {
+	                    this.clearPath();
+	                    this.addWaypoint(this.center[0], this.center[1]);
+	                    this.log("正在执行返航任务...", "warn");
+	                    if(!this.isRunning) this.startSim();
+	                },
+	                // --- 核心仿真循环 ---
+	                simLoop() {
+                    const timeStep = 50; // ms
+                    for(let s=0; s<this.simSpeed; s++) {
+                        this.simulationTime += timeStep;
+                        this.physicsStep();
+                        this.networkStep(timeStep);
+                    }
+                    this.renderScene();
+                },
+	                physicsStep() {
+	                    const leader = this.uavs[0];
+	                    // 1. 导航
+	                    if(leader.active && this.waypoints.length > 0) {
+	                        const target = this.waypoints[0];
+	                        const dist = this.getDistance([leader.lng, leader.lat], target);
+	                        if(dist < 15) {
+	                            if(this.patrolMode) {
+	                                const reached = this.waypoints.shift();
+	                                this.waypoints.push(reached);
+	                            } else {
+	                                this.waypoints.shift();
+	                                // 移除对应标记
+	                                if(this.tempWpMarkers && this.tempWpMarkers.length > 0) {
+	                                    this.map2D.remove(this.tempWpMarkers.shift());
+	                                }
+	                            }
+	                            this.updateRouteLine(); // 更新航线
+	                        } else {
+	                            this.navigateToward(leader, target);
+	                        }
+	                    }
+	                    // 2. 编队保持
+	                    this.updateFormationCoords();
+	                    this.uavs.forEach((u, i) => {
+	                        if(i === 0 || !u.active) return;
+	                        this.smoothMove(u, [u.targetLng, u.targetLat]);
+	                    });
+	                    // 3. 电量
+                    this.uavs.forEach(u => { if(u.active) u.battery = Math.max(0, u.battery - 0.002); });
+                },
+                // --- 网络协议仿真核心 ---
+                networkStep(timeStep) {
+                    if(!this.isRunning) return;
+                    
+                    // 定期发送心跳包（长机）
+                    if(this.uavs[0].active && Math.random() < 0.05) {
+                        this.sendPacket(this.uavs[0], 'heartbeat', { position: [this.uavs[0].lng, this.uavs[0].lat] });
+                    }
+                    
+                    // 处理数据包队列
+                    this.processPacketQueue(timeStep);
+                },
+                sendPacket(sender, type, data) {
+                    if(!sender.active) return;
+                    
+                    const packet = {
+                        id: Date.now() + Math.random(),
+                        src: sender.id,
+                        type: type,
+                        data: data,
+                        size: 64 + Math.random() * 512, // 随机包大小
+                        timestamp: Date.now(),
+                        ttl: 3
+                    };
+                    
+                    this.totalPacketsSent++;
+                    
+                    // 根据MAC协议处理
+                    if(this.macProtocol === 'csma_ca') {
+                        this.csmaCaSend(sender, packet);
+                    } else if(this.macProtocol === 'tdma') {
+                        this.tdmaSend(sender, packet);
+                    } else {
+                        this.idealSend(sender, packet);
+                    }
+                },
+                csmaCaSend(sender, packet) {
+                    // CSMA/CA: 先监听信道
+                    if(this.channelBusy) {
+                        // 信道忙，随机退避
+                        if(!this.backoffTimers[sender.id]) {
+                            this.backoffTimers[sender.id] = Math.random() * 100 + 20;
+                        }
+                        this.backoffTimers[sender.id] -= 50;
+                        if(this.backoffTimers[sender.id] <= 0) {
+                            delete this.backoffTimers[sender.id];
+                            // 退避结束，再次尝试
+                            setTimeout(() => this.csmaCaSend(sender, packet), 0);
+                        }
+                        return;
+                    }
+                    
+                    // 信道空闲，开始传输
+                    this.channelBusy = true;
+                    sender.isTransmitting = true;
+                    
+                    const transmitTimeMs = (packet.size * 8) / (this.dataRate * 1000) * 1000; // 转换为毫秒
+                    this.channelBusyTime += transmitTimeMs; // 累积毫秒
+                    this.totalBytesTransferred += packet.size;
+                    
+                    // 广播给所有邻居
+                    setTimeout(() => {
+                        this.broadcastPacket(sender, packet);
+                        this.channelBusy = false;
+                        sender.isTransmitting = false;
+                    }, transmitTimeMs);
+                },
+                tdmaSend(sender, packet) {
+                    // 简化的TDMA：每个节点有固定时隙
+                    const senderIndex = this.uavs.findIndex(u => u.id === sender.id);
+                    const timeSlot = (this.simulationTime / 100) % this.uavs.length;
+                    
+                    if(Math.floor(timeSlot) === senderIndex) {
+                        this.channelBusy = true;
+                        this.channelBusyTime += 100;
+                        this.totalBytesTransferred += packet.size;
+                        setTimeout(() => {
+                            this.broadcastPacket(sender, packet);
+                            this.channelBusy = false;
+                        }, 50);
+                    } else {
+                        // 不在自己时隙，加入队列稍后重试
+                        setTimeout(() => this.tdmaSend(sender, packet), 50);
+                    }
+                },
+                idealSend(sender, packet) {
+                    // 理想通信：无冲突，立即发送
+                    this.totalBytesTransferred += packet.size;
+                    this.broadcastPacket(sender, packet);
+                },
+                broadcastPacket(sender, packet) {
+                    const activeUavs = this.uavs.filter(u => u.active && u.id !== sender.id);
+                    
+                    activeUavs.forEach(receiver => {
+                        const dist = this.getDistance(
+                            [sender.lng, sender.lat],
+                            [receiver.lng, receiver.lat]
+                        );
+                        
+                        if(dist < this.commRadius) {
+                            // 距离越远，丢包率越高
+                            const distanceLossFactor = dist / this.commRadius;
+                            const totalLossRate = this.packetLossRate + distanceLossFactor * 0.3;
+                            
+                            if(Math.random() > totalLossRate) {
+                                // 模拟传输延迟
+                                const delay = this.avgDelay * (0.5 + Math.random()) + distanceLossFactor * 100;
+                                
+                                setTimeout(() => {
+                                    this.receivePacket(receiver, packet, delay);
+                                }, delay);
+                            } else {
+                                this.totalPacketsLost++;
+                            }
+                        }
+                    });
+                },
+                receivePacket(receiver, packet, actualDelay) {
+                    if(!receiver.active) return;
+                    
+                    this.totalPacketsReceived++;
+                    this.latencySum += actualDelay;
+                    
+                    receiver.rxBuffer.push(packet);
+                    
+                    // 处理接收到的包
+                    if(packet.type === 'heartbeat' && receiver.role === 'Follower') {
+                        // 跟随者收到长机心跳，可以更新位置
+                    }
+                },
+                processPacketQueue(timeStep) {
+                    // 处理到期的数据包
+                    const now = Date.now();
+                    this.packetQueue = this.packetQueue.filter(p => {
+                        if(now >= p.deliverTime) {
+                            const receiver = this.uavs.find(u => u.id === p.dst);
+                            if(receiver) {
+                                this.receivePacket(receiver, p.packet, p.actualDelay);
+                            }
+                            return false;
+                        }
+                        return true;
+                    });
+                },
+                sendTestPacket() {
+                    if(this.uavs.length === 0) return;
+                    const sender = this.uavs.find(u => u.active);
+                    if(sender) {
+                        this.sendPacket(sender, 'test', { message: 'Hello from ' + sender.id });
+                        this.log(`测试包已从 ${sender.id} 发送`, 'info');
+                    }
+                },
+                resetNetworkStats() {
+                    this.totalPacketsSent = 0;
+                    this.totalPacketsReceived = 0;
+                    this.totalPacketsLost = 0;
+                    this.totalBytesTransferred = 0;
+                    this.latencySum = 0;
+                    this.channelBusyTime = 0;
+                    this.simulationTime = 0;
+                    this.packetQueue = [];
+                    this.log('网络统计已重置', 'success');
+                },
+	                navigateToward(unit, targetPos) {
+                    const dx = targetPos[0] - unit.lng;
+                    const dy = targetPos[1] - unit.lat;
+                    let targetAngle = Math.atan2(dy, dx) * 180 / Math.PI;
+                    let angleDiff = targetAngle - unit.heading;
+                    
+                    // 标准化角度差到 [-180, 180]
+                    if (angleDiff > 180) angleDiff -= 360;
+                    if (angleDiff < -180) angleDiff += 360;
+                    
+                    // 改进的平滑转向算法 - 使用角速度控制
+                    const maxAngularAccel = 0.4; // 最大角加速度
+                    const maxAngularVel = 1; // 最大角速度
+                    
+                    // 计算目标角速度（基于角度差）
+                    let targetAngularVel = angleDiff * 0.15;
+                    targetAngularVel = Math.max(-maxAngularVel, Math.min(maxAngularVel, targetAngularVel));
+                    
+                    // 平滑调整角速度
+                    const angularDiff = targetAngularVel - unit.angularVelocity;
+                    const angularChange = Math.max(-maxAngularAccel, Math.min(maxAngularAccel, angularDiff));
+                    unit.angularVelocity += angularChange;
+                    
+                    // 应用角速度更新航向
+                    unit.heading += unit.angularVelocity;
+                    
+                    // 根据转向角度调整速度（转向时减速）
+                    const turnFactor = Math.max(0.4, 1 - Math.abs(angleDiff) / 90);
+                    unit.speed = unit.maxSpeed * turnFactor;
+                    
+                    const rad = unit.heading * Math.PI / 180;
+                    const speedDeg = (unit.speed / 111000) / 20;
+                    unit.lng += Math.cos(rad) * speedDeg;
+                    unit.lat += Math.sin(rad) * speedDeg;
+                },
+	                smoothMove(unit, targetPos) {
+                    const dx = targetPos[0] - unit.lng;
+                    const dy = targetPos[1] - unit.lat;
+                    
+                    // 计算到目标的方向
+                    const targetAngle = Math.atan2(dy, dx) * 180 / Math.PI;
+                    let angleDiff = targetAngle - unit.heading;
+                    if (angleDiff > 180) angleDiff -= 360;
+                    if (angleDiff < -180) angleDiff += 360;
+                    
+                    // 跟随者也使用平滑转向
+                    unit.heading += angleDiff * 0.05;
+                    
+                    // 平滑移动
+                    unit.lng += dx * 0.08;
+                    unit.lat += dy * 0.08;
+                },
+	                updateFormationCoords() {
+	                    const leader = this.uavs[0];
+	                    if(!leader.active) return;
+	                    const offset = 0.003; 
+	                    const rad = leader.heading * Math.PI / 180;
+	                    const vecFwd = [Math.cos(rad), Math.sin(rad)];
+	                    const vecRight = [Math.sin(rad), -Math.cos(rad)];
+	                    this.uavs.forEach((u, i) => {
+	                        if(i === 0) return;
+	                        let rel = [0,0];
+	                        if(this.formationType === 'triangle') {
+	                            const row = Math.ceil(i/2);
+	                            const side = i%2===0?1:-1;
+	                            rel = [-row*offset, side*offset*0.6];
+	                        } else if(this.formationType === 'line') {
+	                            rel = [0, (i-3.5)*offset];
+	                        } else {
+	                            const angle = (Math.PI*2/(this.uavs.length-1))*(i-1);
+	                            rel = [-Math.cos(angle)*offset, Math.sin(angle)*offset];
+	                        }
+	                        u.targetLng = leader.lng + vecFwd[0]*rel[0] + vecRight[0]*rel[1];
+	                        u.targetLat = leader.lat + vecFwd[1]*rel[0] + vecRight[1]*rel[1];
+	                    });
+	                },
+	                // --- 渲染层 (优化版) ---
+	                renderScene() {
+	                    if(this.viewType === '2d') this.render2D();
+	                    else this.render3D();
+	                },
+	                render2D() {
+	                    // 1. 更新无人机位置
+	                    this.uavs.forEach(u => {
+	                        if(!u.active) return;
+	                        const m = this.markers2DMap[u.id];
+	                        if(m) {
+	                            m.setPosition([u.lng, u.lat]);
+	                            // 
+	                            const dom = m.getContent();
+	                            if(dom && dom.style) {
+	                                dom.style.transform = `rotate(${u.heading + 45}deg)`; // 
+	                            }
+	                        }
+	                    });
+	                    // 2. 更新地图跟随
+	                    if(this.followLeader && this.isRunning) {
+	                        this.map2D.setCenter([this.uavs[0].lng, this.uavs[0].lat]);
+	                    }
+	                    // 3. 更新连线 (使用对象池复用)
+	                    const links = this.computeLinks();
+	                    const neededCount = links.length;
+	                    // 扩容连线池
+	                    while(this.lines2DPool.length < neededCount) {
+	                        const line = new AMap.Polyline({ strokeColor: '#fff', strokeOpacity: 0.6, strokeWeight: 1 });
+	                        this.map2D.add(line);
+	                        this.lines2DPool.push(line);
+	                    }
+	                    // 更新连线数据
+	                    for(let i=0; i<this.lines2DPool.length; i++) {
+                        const line = this.lines2DPool[i];
+                        if(i < neededCount) {
+                            line.setPath([links[i].u1, links[i].u2]);
+                            line.setOptions({ strokeColor: links[i].color, strokeWeight: links[i].width || 2 });
+                            line.show();
+                        } else {
+                            line.hide();
+                        }
+                    }
+	                    // 4. 更新航线预览 (在leader移动时持续更新)
+	                    this.updateRouteLine();
+	                },
+	                render3D() {
+                    if(!this.map3DViewer) return;
+                    this.uavs.forEach(u => {
+                        if(!u.active) return;
+                        if(!u.entity) {
+                            // 使用四旋翼无人机Billboard（更简洁）
+                            const color = u.role === 'Leader' ? Cesium.Color.GREEN : Cesium.Color.DEEPSKYBLUE;
+                            u.entity = this.map3DViewer.entities.add({
+                                position: new Cesium.CallbackProperty(()=>Cesium.Cartesian3.fromDegrees(u.lng, u.lat, u.alt), false),
+                                // 使用Billboard代替3D模型，更适合无人机
+                                billboard: {
+                                    image: 'data:image/svg+xml;base64,' + btoa(`
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+                                            <circle cx="32" cy="32" r="6" fill="${u.role === 'Leader' ? '#00ff00' : '#409eff'}" opacity="0.9"/>
+                                            <line x1="32" y1="32" x2="58" y2="32" stroke="#ffffff" stroke-width="2" opacity="0.7"/>
+                                            <line x1="32" y1="32" x2="32" y2="6" stroke="#ffffff" stroke-width="2" opacity="0.7"/>
+                                            <line x1="32" y1="32" x2="6" y2="32" stroke="#ffffff" stroke-width="2" opacity="0.7"/>
+                                            <line x1="32" y1="32" x2="32" y2="58" stroke="#ffffff" stroke-width="2" opacity="0.7"/>
+                                            <ellipse cx="58" cy="32" rx="4" ry="2" fill="#888" transform="rotate(45 58 32)"/>
+                                            <ellipse cx="32" cy="6" rx="4" ry="2" fill="#888" transform="rotate(-45 32 6)"/>
+                                            <ellipse cx="6" cy="32" rx="4" ry="2" fill="#888" transform="rotate(45 6 32)"/>
+                                            <ellipse cx="32" cy="58" rx="4" ry="2" fill="#888" transform="rotate(-45 32 58)"/>
+                                        </svg>
+                                    `),
+                                    scale: u.role === 'Leader' ? 1.2 : 1.0,
+                                    rotation: new Cesium.CallbackProperty(() => Cesium.Math.toRadians(u.heading - 90), false),
+                                    color: color,
+                                    verticalOrigin: Cesium.VerticalOrigin.CENTER,
+                                    horizontalOrigin: Cesium.HorizontalOrigin.CENTER
+                                },
+                                label: {
+                                    text: u.id,
+                                    font: 'bold 11pt sans-serif',
+                                    pixelOffset: new Cesium.Cartesian2(0, -35),
+                                    fillColor: Cesium.Color.WHITE,
+                                    style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+                                    outlineWidth: 2,
+                                    outlineColor: Cesium.Color.BLACK
+                                }
+                            });
+                        }
+                    });
+                    // 相机跟随
+                    if(this.followCamera3D && this.isRunning && this.uavs[0].active) {
+                        const leader = this.uavs[0];
+                        const center = Cesium.Cartesian3.fromDegrees(leader.lng, leader.lat, leader.alt);
+                        const heading = Cesium.Math.toRadians(leader.heading);
+                        const offset = new Cesium.HeadingPitchRange(heading, Cesium.Math.toRadians(-30), 800);
+                        this.map3DViewer.camera.lookAt(center, offset);
+                    }
+                    // 连线更新
+                    if(!this.linkEntities3D) this.linkEntities3D = [];
+                    this.linkEntities3D.forEach(e=>this.map3DViewer.entities.remove(e));
+                    this.linkEntities3D = [];
+                    this.computeLinks().forEach(l => {
+                        this.linkEntities3D.push(this.map3DViewer.entities.add({
+                            polyline: { 
+                                positions: Cesium.Cartesian3.fromDegreesArrayHeights([l.u1[0],l.u1[1],100,l.u2[0],l.u2[1],100]), 
+                                width: 3, 
+                                material: Cesium.Color.fromCssColorString(l.color)
+                            }
+                        }));
+                    });
+                },
+	                getDistance(p1, p2) { return Math.sqrt(Math.pow((p1[0]-p2[0])*111000,2) + Math.pow((p1[1]-p2[1])*111000,2)); },
+	                computeLinks() {
+                    const links = [];
+                    const active = this.uavs.filter(u => u.active);
+                    for(let i=0; i<active.length; i++) {
+                        for(let j=i+1; j<active.length; j++) {
+                            const d = this.getDistance([active[i].lng, active[i].lat], [active[j].lng, active[j].lat]);
+                            if(d < this.commRadius) {
+                                let c = '#67c23a';
+                                if(d/this.commRadius > 0.7) c = '#e6a23c';
+                                // 如果正在传输，链路高亮
+                                if(active[i].isTransmitting || active[j].isTransmitting) {
+                                    c = '#409eff';
+                                }
+                                links.push({ 
+                                    u1: [active[i].lng, active[i].lat], 
+                                    u2: [active[j].lng, active[j].lat], 
+                                    color: c,
+                                    width: active[i].isTransmitting || active[j].isTransmitting ? 4 : 2
+                                });
+                            }
+                        }
+                    }
+                    return links;
+                },
+	                update2DPositions() {
+                    this.uavs.forEach(u => {
+                        const m = this.markers2DMap[u.id];
+                        if(m) m.setPosition([u.lng, u.lat]);
+                    })
+                },
+                // --- 任务保存与加载 ---
+                saveMission() {
+                    const mission = {
+                        version: '1.0',
+                        timestamp: new Date().toISOString(),
+                        center: this.center,
+                        formationType: this.formationType,
+                        commRadius: this.commRadius,
+                        waypoints: [...this.waypoints]
+                    };
+                    const blob = new Blob([JSON.stringify(mission, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `mission_${new Date().toLocaleDateString().replace(/\//g, '-')}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    this.log('任务已保存', 'success');
+                },
+                loadMission() {
+                    this.$refs.missionFile.click();
+                },
+                handleMissionFile(event) {
+                    const file = event.target.files[0];
+                    if(!file) return;
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        try {
+                            const mission = JSON.parse(e.target.result);
+                            if(mission.waypoints && Array.isArray(mission.waypoints)) {
+                                this.clearPath();
+                                this.formationType = mission.formationType || this.formationType;
+                                this.commRadius = mission.commRadius || this.commRadius;
+                                mission.waypoints.forEach(wp => {
+                                    this.addWaypoint(wp[0], wp[1]);
+                                });
+                                this.log(`任务已加载 (${mission.waypoints.length}个航点)`, 'success');
+                            }
+                        } catch(err) {
+                            this.log('任务文件解析失败', 'error');
+                            console.error(err);
+                        }
+                    };
+                    reader.readAsText(file);
+                    event.target.value = '';
+                },
+                log(msg, type='info') { this.logs.unshift({ time: new Date().toLocaleTimeString(), msg, type }); if(this.logs.length>15) this.logs.pop(); }
+            }
+	        });
+	    </script>
+	</body>
+	</html>
